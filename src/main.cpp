@@ -122,18 +122,10 @@ bool hook_isInEDUMultiplayerSession(void* _this) {
     return true;
 }
 
-// Immortality hook from AN1.COM
-void* (*orig_Immortality)(void*, void*, void*, void*);
-
-void* hook_Immortality(void* a1, void* a2, void* a3, void* a4) {
-    return nullptr; 
-}
-
 // Signatures
-const char* OREUI_PATTERN = "? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 FA 03 03 2A F7 03 02 2A ? ? ? F9 F4 03 01 AA";
-const char* EDU_MULTIPLAYER_PATTERN = "? ? ? D1 ? ? ? A9 ? ? ? F9 ? ? ? A9 ? ? ? 91 55 D0 3B D5 F3 03 00 AA ? ? ? F9 ? ? ? F8 ? ? ? F9 ? ? ? F9 ? ? ? 91 20 01 3F D6 ? ? ? F9 ? ? ? B4 ? ? ? 39";
-const char* IMMORTALITY_PATTERN = "E8 0F 19 FC FD 7B 01 A9 FC 6F 02 A9 FA 67 03 A9 F8 5F 04 A9 F6 57 05 A9 F4 4F 06 A9 FD 43 00 91 FF C3 0F D1 58 D0 3B D5 F3 03 02 AA 08 40 20 1E";
-const char* MAX_PLAYERS_PATTERN = "A8 9B 40 B9 09 F0 A7 52 6A 62 0C 91 69 3A 03 B9 68 12 03 B9 EA 0B 00 F9 40 01 00 AD 60 02 1A AD";
+const char* OREUI_PATTERN = "? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D1 ? ? ? B9 ? ? ? D5 F7 03 04 AA ? ? ? F9 F6 03 02 2A";
+const char* EDU_MULTIPLAYER_PATTERN = "? ? ? D1 ? ? ? A9 ? ? ? F9 ? ? ? A9 ? ? ? 91 55 D0 3B D5 F3 03 00 AA ? ? ? F9 ? ? ? F8 ? ? ? F9 ? ? ? F9 ? ? ? 91 20 01 3F D6 ? ? ? F9 ? ? ? B4 ? ? ? 39 ? ? ? 34 ? ? ? F9 ? ? ? F9";
+const char* MAX_PLAYERS_PATTERN = "A8 73 40 B9 09 F0 A7 52 6A A2 0C 91 69 4A 03 B9 68 22 03 B9 7F C2 01 F9 40 01 00 AD 60 82 1A AD 60 DE 80 3D 69 8A 03 B9 E8 02 40 F9 EA 07 00 F9";
 
 static uintptr_t ResolveSignature(const char* sig) {
     std::vector<int> pattern;
@@ -225,33 +217,6 @@ void* InjectionThread(void* arg) {
         saveJson(noDisconnectPath, newNdJson);
     }
 
-    // Immortality config
-    std::string immortalityPath = getConfigDir() + "Immormality.json";
-    nlohmann::ordered_json immortalityJson;
-    nlohmann::ordered_json newImJson;
-    bool imUpdated = false;
-    bool imEnabled = false;
-
-    if (fs::exists(immortalityPath)) {
-        std::ifstream inFile(immortalityPath);
-        if (inFile.is_open()) {
-            inFile >> immortalityJson;
-            inFile.close();
-        }
-    }
-
-    if (immortalityJson.contains("Settings") && immortalityJson["Settings"].contains("enabled") && immortalityJson["Settings"]["enabled"].is_boolean()) {
-        imEnabled = immortalityJson["Settings"]["enabled"];
-    } else {
-        imUpdated = true;
-    }
-    
-    newImJson["Settings"]["enabled"] = imEnabled;
-
-    if (imUpdated || !fs::exists(immortalityPath)) {
-        saveJson(immortalityPath, newImJson);
-    }
-
     // MaxPlayers config
     std::string maxPlayersPath = getConfigDir() + "MaxPlayers.json";
     nlohmann::ordered_json maxPlayersJson;
@@ -290,7 +255,6 @@ void* InjectionThread(void* arg) {
     // Hook application loop
     bool oreUiHooked = false;
     bool noDisconnectHooked = false;
-    bool immortalityHooked = false;
     bool maxPlayersHooked = false;
 
     for (int attempts = 1; attempts <= 100; attempts++) {
@@ -316,19 +280,6 @@ void* InjectionThread(void* arg) {
             }
         }
 
-        if (!immortalityHooked) {
-            if (imEnabled) {
-                uintptr_t addr = ResolveSignature(IMMORTALITY_PATTERN);
-                if (addr != 0) {
-                    LOGI("SUCCESS: Found Immortality signature! Applying DobbyHook...");
-                    DobbyHook((void*)addr, (void*)hook_Immortality, (void**)&orig_Immortality);
-                    immortalityHooked = true;
-                }
-            } else {
-                immortalityHooked = true;
-            }
-        }
-
         if (!maxPlayersHooked) {
             if (mpEnabled && mpValue != 5) {
                 uintptr_t addr = ResolveSignature(MAX_PLAYERS_PATTERN);
@@ -345,13 +296,12 @@ void* InjectionThread(void* arg) {
             }
         }
 
-        if (oreUiHooked && noDisconnectHooked && immortalityHooked && maxPlayersHooked) break;
+        if (oreUiHooked && noDisconnectHooked && maxPlayersHooked) break;
         usleep(50000); 
     }
 
     if (!oreUiHooked) LOGE("FATAL: Could not find OreUI pattern in memory.");
     if (ndEnabled && !noDisconnectHooked) LOGE("FATAL: Could not find EduMultiplayer pattern in memory.");
-    if (imEnabled && !immortalityHooked) LOGE("FATAL: Could not find Immortality pattern in memory.");
     if (mpEnabled && mpValue != 5 && !maxPlayersHooked) LOGE("FATAL: Could not find MaxPlayers pattern in memory.");
 
     return nullptr;
